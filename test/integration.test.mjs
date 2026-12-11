@@ -145,6 +145,13 @@ test("HTMLのインラインスクリプトが構文エラーなく、noindexが
   assert.match(await res.text(), /<title>人狼<\/title>/);
 });
 
+test("トップ画面に管理パスワード欄があり、保存せず、503は自動再送する", () => {
+  assert.match(HTML, /id="adminPassword" type="password"/);
+  assert.match(HTML, /adminPassword: \$\("adminPassword"\)\.value/);
+  assert.doesNotMatch(HTML, /localStorage\.(setItem|getItem)\([^)]*[Pp]assword/);
+  assert.match(HTML, /res\.status !== 503 \|\| attempt >= 3/);
+});
+
 test("部屋作成〜参加〜開始、秘匿性、権限", async () => {
   const env = makeEnv();
   const { roomId, hostToken, players } = await createRoomWithPlayers(env, 6);
@@ -331,10 +338,19 @@ test("部屋削除は主催者だけ", async () => {
   assert.equal(gone.status, 404);
 });
 
-test("ADMIN_PASSWORDを設定すると部屋作成にパスワードが必要になる（将来用）", async () => {
+test("ADMIN_PASSWORD未設定なら空パスワードでも部屋が作れる（移行期間）", async () => {
+  const env = makeEnv();
+  const empty = await call(env, "POST", "/api/rooms", { body: { adminPassword: "" } });
+  assert.equal(empty.status, 201);
+});
+
+test("ADMIN_PASSWORDを設定すると部屋作成にパスワードが必要になる", async () => {
   const env = makeEnv({ ADMIN_PASSWORD: "test-only-password" });
   const noPass = await call(env, "POST", "/api/rooms", { body: {} });
   assert.equal(noPass.status, 401);
+  const empty = await call(env, "POST", "/api/rooms", { body: { adminPassword: "" } });
+  assert.equal(empty.status, 401);
+  assert.match(empty.data.error, /管理パスワードが違います/);
   const wrong = await call(env, "POST", "/api/rooms", { body: { adminPassword: "wrong" } });
   assert.equal(wrong.status, 401);
   const ok = await call(env, "POST", "/api/rooms", { body: { adminPassword: "test-only-password" } });

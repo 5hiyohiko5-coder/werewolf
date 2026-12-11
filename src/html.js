@@ -75,6 +75,7 @@ export const HTML = `<!doctype html>
     <div class="card">
       <h2>部屋を作る</h2>
       <p class="muted">部屋を作ると参加者用リンクとQRコードが出ます。参加者はアプリも登録も不要で、名前を入れるだけです。部屋は作成から24時間後に自動削除されます。</p>
+      <label>管理パスワード<input id="adminPassword" type="password" autocomplete="current-password" placeholder="主催者だけが入力"></label>
       <div class="actions"><button id="createBtn" type="button">部屋を作る</button></div>
       <p id="createError" class="error"></p>
     </div>
@@ -238,10 +239,15 @@ async function api(path, options){
     var ht = hostToken();
     if (ht) headers["x-host-token"] = ht;
   }
-  var res = await fetch(path, { method: options.method || "GET", headers: headers, body: options.body });
-  var data = await res.json().catch(function(){ return {}; });
-  if (!res.ok) throw new Error(data.error || "エラーが発生しました");
-  return data;
+  // 同時送信で競合すると503「混み合っています」が返ることがあるので、
+  // 短い間隔で数回まで自動再送する（無限リトライはしない）。
+  for (var attempt = 0; ; attempt++){
+    var res = await fetch(path, { method: options.method || "GET", headers: headers, body: options.body });
+    var data = await res.json().catch(function(){ return {}; });
+    if (res.ok) return data;
+    if (res.status !== 503 || attempt >= 3) throw new Error(data.error || "エラーが発生しました");
+    await new Promise(function(resolve){ setTimeout(resolve, 300 * (attempt + 1) + Math.random() * 200); });
+  }
 }
 function esc(s){
   return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -251,10 +257,22 @@ if (!roomId){
   $("home").classList.remove("hidden");
   $("createBtn").addEventListener("click", async function(){
     $("createError").textContent = "";
+    $("createBtn").disabled = true;
     try {
-      var data = await api("/api/rooms", { method:"POST", body:"{}" });
+      // パスワードは保存せず、部屋作成リクエストにだけ含める。
+      // サーバーにシークレット未設定の間は空欄でも作成できる。
+      var data = await api("/api/rooms", {
+        method:"POST",
+        body: JSON.stringify({ adminPassword: $("adminPassword").value })
+      });
       location.href = "/r/" + data.roomId + "#host=" + encodeURIComponent(data.hostToken);
-    } catch (err){ $("createError").textContent = err.message; }
+    } catch (err){
+      $("createError").textContent = err.message;
+      $("createBtn").disabled = false;
+    }
+  });
+  $("adminPassword").addEventListener("keydown", function(e){
+    if (e.key === "Enter") $("createBtn").click();
   });
 } else {
   $("room").classList.remove("hidden");

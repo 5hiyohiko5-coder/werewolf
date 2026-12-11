@@ -61,10 +61,11 @@ async function readJson(request) {
   }
 }
 
-// ---------- 部屋作成の可否（将来の管理パスワード用） ----------
-// 現在は誰でも部屋を作れる。後で制限したくなったら、Cloudflareの
-// シークレットに ADMIN_PASSWORD を設定し、画面側にパスワード入力欄を
-// 足して body.adminPassword で送るだけで有効化できる（試行回数制限つき）。
+// ---------- 部屋作成の可否（管理パスワード） ----------
+// Cloudflareのシークレット ADMIN_PASSWORD が設定されていれば、
+// body.adminPassword の一致が必要（試行回数制限つき）。
+// 未設定の間は空欄でも誰でも部屋を作れる（画面デプロイ後〜
+// シークレット設定までの移行期間に使えなくならないため）。
 async function assertCanCreateRoom(request, env, body) {
   if (!env.ADMIN_PASSWORD) return null;
   if (!(await checkAdminRateLimit(request, env))) {
